@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "supabase": "3.6.0"
+    "supabase": "3.7.0"
   },
   "private": true
 }
