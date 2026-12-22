@@ -12,7 +12,7 @@ use dioxus::server::axum::{
     response::{AppendHeaders, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use http::{StatusCode, header::SET_COOKIE, request::Parts};
+use http::{HeaderName, StatusCode, header::SET_COOKIE, request::Parts};
 use oauth2::{CsrfToken, PkceCodeChallenge, RedirectUrl};
 
 use super::provider::{Callback, Provider};
@@ -69,18 +69,23 @@ async fn callback(
         return StatusCode::NOT_FOUND.into_response();
     };
     let secure = cookies::is_https_request(&parts);
-    // Single-use: cleared on every outcome below.
-    let clear_state = (SET_COOKIE, state::clear_header(secure));
-    let fail = |status: StatusCode| (status, AppendHeaders([clear_state.clone()])).into_response();
-
     let stored = cookies::value(&parts, state::NAME).and_then(|value| state::parse(&value));
     let presented = params.remove("state");
-    let (Some(stored), Some(presented)) = (stored, presented) else {
-        return fail(StatusCode::BAD_REQUEST);
+    let stored = match (stored, presented) {
+        (Some(stored), Some(presented)) if state::matches(&stored.state, &presented) => stored,
+        (stored, _) => {
+            tracing::info!(
+                provider = provider.id(),
+                "sign-in callback matches no pending attempt"
+            );
+            // The cookie may hold a newer attempt from another tab: keep it.
+            let return_to = stored.map_or_else(|| return_to::sanitize(None), |s| s.return_to);
+            return sign_in_failed(&return_to, None);
+        }
     };
-    if !state::matches(&stored.state, &presented) {
-        return fail(StatusCode::BAD_REQUEST);
-    }
+    // Single-use: cleared on every outcome below.
+    let clear_state = (SET_COOKIE, state::clear_header(secure));
+    let fail = || sign_in_failed(&stored.return_to, Some(clear_state.clone()));
 
     if let Some(error) = params.get("error") {
         tracing::info!(
@@ -97,11 +102,11 @@ async fn callback(
     }
 
     let Some(code) = params.remove("code") else {
-        return fail(StatusCode::BAD_REQUEST);
+        return fail();
     };
     let Some(redirect_uri) = redirect_uri(&parts, provider) else {
         tracing::error!("no trustworthy request origin for the redirect URI; set PUBLIC_BASE_URL");
-        return fail(StatusCode::INTERNAL_SERVER_ERROR);
+        return fail();
     };
 
     let callback = Callback {
@@ -113,7 +118,7 @@ async fn callback(
         Ok(identity) => identity,
         Err(e) => {
             tracing::warn!(provider = provider.id(), "sign-in failed: {e}");
-            return fail(StatusCode::BAD_GATEWAY);
+            return fail();
         }
     };
 
@@ -130,7 +135,7 @@ async fn callback(
         Ok(user_id) => user_id,
         Err(e) => {
             tracing::error!(provider = provider.id(), "account lookup failed: {e}");
-            return fail(StatusCode::INTERNAL_SERVER_ERROR);
+            return fail();
         }
     };
 
@@ -146,7 +151,7 @@ async fn callback(
     let expires_at = Utc::now() + chrono::Duration::seconds(session::MAX_AGE_SECS);
     if let Err(e) = db::insert_session(user_id, &cookies::hash_token(&token), expires_at).await {
         tracing::error!("session insert failed: {e}");
-        return fail(StatusCode::INTERNAL_SERVER_ERROR);
+        return fail();
     }
 
     (
@@ -155,6 +160,16 @@ async fn callback(
             (SET_COOKIE, session::set_header(&token, secure)),
         ]),
         Redirect::to(&stored.return_to),
+    )
+        .into_response()
+}
+
+/// Back to the login page, which says so and offers another try.
+/// `return_to` must be sanitised.
+fn sign_in_failed(return_to: &str, clear_state: Option<(HeaderName, String)>) -> Response {
+    (
+        AppendHeaders(clear_state),
+        Redirect::to(&format!("/login?failed=true&return_to={return_to}")),
     )
         .into_response()
 }
@@ -183,8 +198,61 @@ mod tests {
 
     use super::*;
 
-    fn header(response: &Response, name: http::HeaderName) -> Option<&str> {
+    fn header(response: &Response, name: HeaderName) -> Option<&str> {
         response.headers().get(name)?.to_str().ok()
+    }
+
+    const VERIFIER: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123-_6";
+
+    async fn callback_with(cookie: Option<String>, params: &[(&str, &str)]) -> Response {
+        let mut request = http::Request::get("/login/github/callback");
+        if let Some(cookie) = cookie {
+            request = request.header("cookie", cookie);
+        }
+        let (parts, ()) = request.body(()).expect("test request").into_parts();
+        let params = params
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        callback(Path("github".to_string()), Query(params), parts).await
+    }
+
+    fn pending(state: &str) -> Option<String> {
+        Some(format!("{}={state}:{VERIFIER}:/p/abc123", state::NAME))
+    }
+
+    #[tokio::test]
+    async fn an_older_tab_fails_without_ending_the_newer_attempt() {
+        let response = callback_with(pending("new"), &[("code", "x"), ("state", "old")]).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            header(&response, LOCATION),
+            Some("/login?failed=true&return_to=/p/abc123")
+        );
+        assert_eq!(header(&response, SET_COOKIE), None);
+    }
+
+    #[tokio::test]
+    async fn an_expired_attempt_returns_to_the_login_page() {
+        let response = callback_with(None, &[("code", "x"), ("state", "st")]).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            header(&response, LOCATION),
+            Some("/login?failed=true&return_to=/")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_matched_attempt_is_single_use_even_when_it_fails() {
+        let response = callback_with(pending("st"), &[("state", "st")]).await;
+        assert_eq!(
+            header(&response, LOCATION),
+            Some("/login?failed=true&return_to=/p/abc123")
+        );
+        assert_eq!(
+            header(&response, SET_COOKIE),
+            Some(state::clear_header(false).as_str())
+        );
     }
 
     #[test]

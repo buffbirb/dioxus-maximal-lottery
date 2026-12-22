@@ -183,12 +183,30 @@ mod tests {
     fn login_page_takes_an_optional_return_path() {
         assert_eq!(
             "/login".parse::<Route>().unwrap(),
-            Route::Login { return_to: None }
+            Route::Login {
+                return_to: None,
+                failed: None,
+            }
         );
         assert_eq!(
             "/login?return_to=/p/abc123".parse::<Route>().unwrap(),
             Route::Login {
                 return_to: Some("/p/abc123".to_string()),
+                failed: None,
+            }
+        );
+    }
+
+    /// The sign-in callback redirects here when an attempt fails.
+    #[test]
+    fn login_page_can_report_a_failed_attempt() {
+        assert_eq!(
+            "/login?failed=true&return_to=/p/abc123"
+                .parse::<Route>()
+                .unwrap(),
+            Route::Login {
+                return_to: Some("/p/abc123".to_string()),
+                failed: Some(true),
             }
         );
     }
@@ -197,6 +215,7 @@ mod tests {
     fn login_link_round_trips_the_return_path() {
         let route = Route::Login {
             return_to: Some("/p/abc123".to_string()),
+            failed: None,
         };
         assert_eq!(route.to_string(), "/login?return_to=/p/abc123");
         assert_eq!(route.to_string().parse::<Route>().unwrap(), route);

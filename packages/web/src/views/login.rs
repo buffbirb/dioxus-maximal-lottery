@@ -5,12 +5,15 @@ use api::auth::{PROVIDERS, return_to};
 /// Provider buttons are plain anchors, not router links: the OAuth steps
 /// are server routes the client router would render as NotFound.
 #[component]
-pub fn Login(return_to: Option<String>) -> Element {
+pub fn Login(return_to: Option<String>, failed: Option<bool>) -> Element {
     let return_to = return_to::sanitize(return_to.as_deref());
 
     rsx! {
         div { id: "login",
             h1 { "Sign in" }
+            if failed == Some(true) {
+                p { class: "form-error", role: "alert", "Sign-in didn't finish. Please try again." }
+            }
             p { class: "subtitle",
                 "Signed in, you get one vote per poll from any browser. Voting without an account still works."
             }
