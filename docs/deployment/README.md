@@ -54,8 +54,7 @@ Configured by hand in the GitHub environment matching the deploy target.
 | `BASIC_AUTH_PASSWORD` | HTTP basic auth password, synced to non-production environments only |
 | `BASIC_AUTH_USERNAME` | HTTP basic auth username, synced to non-production environments only |
 | `DATABASE_URL` | Postgres connection string synced to the Render service |
-| `OAUTH_GITHUB_CLIENT_ID` | Client ID of this environment's GitHub App (see [GitHub sign-in](#github-sign-in)), synced to the Render service |
-| `OAUTH_GITHUB_CLIENT_SECRET` | A client secret of the same GitHub App, synced to the Render service |
+| `OAUTH_GITHUB_CLIENT_SECRET` | A client secret of this environment's GitHub App (see [GitHub sign-in](#github-sign-in)), synced to the Render service |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry OTLP HTTP endpoint synced to the Render service |
 | `OTEL_EXPORTER_OTLP_HEADERS` | OpenTelemetry exporter authentication headers synced to the Render service |
 | `RENDER_API_KEY` | Render API authentication for syncing environment variables |
@@ -67,13 +66,14 @@ Configured by hand in the GitHub environment matching the deploy target.
 
 | Variable | Description |
 |---|---|
+| `OAUTH_GITHUB_CLIENT_ID` | Client ID of this environment's GitHub App, synced to the Render service |
 | `SUPABASE_PROJECT_ID` | Supabase project reference used when linking |
 
 ### GitHub sign-in
 
 Each deployed environment signs in through its own GitHub App:
 
-| App | Callback URL | Secrets live in |
+| App | Callback URL | Credentials live in |
 |---|---|---|
 | dev | `<dev origin>/login/github/callback` | the `dev` GitHub environment |
 | prd | `<prd origin>/login/github/callback` | the `prd` GitHub environment only |
@@ -88,9 +88,9 @@ Create each app under the `buffbirb` organization, not a personal account: **buf
 - the webhook disabled;
 - no installation: the app is never installed anywhere, users only authorize it.
 
-Then generate a client secret and add the client ID and secret as `OAUTH_GITHUB_CLIENT_ID` and `OAUTH_GITHUB_CLIENT_SECRET` to the matching GitHub environment. The server refuses to start when either is unset or empty, and the deploy's sync step fails on an empty value, so create both before merging a change that needs them.
+Then generate a client secret and add the client ID as the `OAUTH_GITHUB_CLIENT_ID` variable and the secret as the `OAUTH_GITHUB_CLIENT_SECRET` secret to the matching GitHub environment. The server refuses to start when either is unset or empty, and the deploy's sync step fails on an empty value, so create both before merging a change that needs them.
 
-Add them as **environment** secrets only, never as repository secrets: a missing environment secret silently falls back to a repository secret of the same name, which would hand one environment the other's credentials.
+Add them to the **environment** only, never to the repository: a missing environment variable or secret silently falls back to the repository's one of the same name, which would hand one environment the other's credentials.
 
 ## Optional configuration
 
