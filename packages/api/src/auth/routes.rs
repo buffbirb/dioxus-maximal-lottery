@@ -159,17 +159,55 @@ async fn callback(
         .into_response()
 }
 
-/// Clears the cookie even when no row matches or the delete fails.
+/// Clears a presented cookie even when no row matches or the delete fails.
 async fn logout(parts: Parts) -> Response {
-    if let Some(token) = session::token_from_request(&parts)
-        && let Err(e) = db::delete_session(&cookies::hash_token(&token)).await
+    let token = session::token_from_request(&parts);
+    if let Some(token) = &token
+        && let Err(e) = db::delete_session(&cookies::hash_token(token)).await
     {
         tracing::warn!("session delete failed: {e}");
     }
-    let secure = cookies::is_https_request(&parts);
-    (
-        AppendHeaders([(SET_COOKIE, session::clear_header(secure))]),
-        Redirect::to("/"),
-    )
-        .into_response()
+    signed_out(token.is_some(), cookies::is_https_request(&parts))
+}
+
+/// Another site's form posts here without the `SameSite=Lax` cookie, so
+/// clearing one that wasn't presented would let any site sign users out.
+fn signed_out(presented: bool, secure: bool) -> Response {
+    let clear = presented.then(|| (SET_COOKIE, session::clear_header(secure)));
+    (AppendHeaders(clear), Redirect::to("/")).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use http::header::LOCATION;
+
+    use super::*;
+
+    fn header(response: &Response, name: http::HeaderName) -> Option<&str> {
+        response.headers().get(name)?.to_str().ok()
+    }
+
+    #[test]
+    fn sign_out_clears_a_presented_session_cookie() {
+        let response = signed_out(true, false);
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(header(&response, LOCATION), Some("/"));
+        assert_eq!(
+            header(&response, SET_COOKIE),
+            Some(session::clear_header(false).as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn sign_out_without_a_session_cookie_leaves_cookies_alone() {
+        let (parts, ()) = http::Request::post("/logout")
+            .header("cookie", "vote_token=abc")
+            .body(())
+            .expect("test request")
+            .into_parts();
+        let response = logout(parts).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(header(&response, LOCATION), Some("/"));
+        assert_eq!(header(&response, SET_COOKIE), None);
+    }
 }
