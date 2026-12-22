@@ -64,8 +64,8 @@
 
               shellHook = ''
                 root="$(git rev-parse --show-toplevel)"
-                "$root/tools/setup.sh" "$root/.tools"
                 export PATH="$root/.tools/bin:$PATH"
+                "$root/tools/setup.sh" "$root/.tools"
               ''
               # dx's macOS release links Homebrew's OpenSSL by absolute path, and
               # the Aspire CLI's hardened runtime strips DYLD_* fallbacks.
