@@ -80,9 +80,10 @@ Each deployed environment signs in through its own GitHub App:
 
 Local development signs in through an OAuth App instead, whose loopback callback accepts any port (see [docs/database](/docs/database/README.md#github-sign-in-credentials)).
 
-Create each app under **Settings → Developer settings → GitHub Apps** with:
+Create each app under the `buffbirb` organization, not a personal account: **buffbirb → Settings → Developer settings → GitHub Apps**. GitHub's approval screen names the app's owner. Set it up with:
 
-- the callback URL above, and **Request user authorization (OAuth) during installation** unchecked;
+- **Any account** under **Where can this GitHub App be installed?**: only members of the organization can authorize a private app;
+- the callback URL above, with wildcard matching disabled, and **Request user authorization (OAuth) during installation** unchecked;
 - no repository, organization, or account permissions (reading the public profile needs none);
 - the webhook disabled;
 - no installation: the app is never installed anywhere, users only authorize it.
