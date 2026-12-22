@@ -251,7 +251,7 @@ pub async fn submit_vote(share_id: String, ballot: BallotSubmission) -> Result<(
     )
     .await
     .map_err(|e| match e {
-        db::InsertVoteError::CapReached => bad_request("this poll has reached its vote cap"),
+        db::InsertVoteError::Closed => bad_request("this poll is closed"),
         db::InsertVoteError::Db(e) => ServerFnError::new(e.to_string()),
     })?;
 

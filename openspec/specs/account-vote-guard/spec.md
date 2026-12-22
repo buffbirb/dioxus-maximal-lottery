@@ -81,8 +81,12 @@ For requests without a valid session, the vote endpoints SHALL behave exactly as
 - **THEN** the response is 400 "this poll is closed", whether or not the voter already voted
 
 ### Requirement: Vote insertion targets the caller's identity
-The insert SHALL take exactly one identity. A signed-in insert SHALL pre-check and use `ON CONFLICT (poll_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`. An anonymous insert SHALL keep the existing token pre-check and conflict target. Both SHALL keep the existing poll-row lock so cap accounting stays serialised.
+The insert SHALL take exactly one identity. A signed-in insert SHALL pre-check and use `ON CONFLICT (poll_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`. An anonymous insert SHALL keep the existing token pre-check and conflict target. Both SHALL keep the existing poll-row lock so cap accounting stays serialised. Under that lock, a voter without a recorded vote SHALL be rejected when the poll's deadline has passed or its cap is reached, with the same 400 "this poll is closed" as a submission to an already closed poll.
 
 #### Scenario: Account already voted
 - **WHEN** a signed-in user who voted before submits again
 - **THEN** no row is written and the response is 200
+
+#### Scenario: Poll closes while a submission waits
+- **WHEN** a submission waits for the poll-row lock and the deadline passes, or another vote fills the cap, before it gets the lock
+- **THEN** no row is written and the response is 400 "this poll is closed"

@@ -6,6 +6,7 @@ const MAX_POOL_CONNECTIONS: u32 = 5;
 use chrono::{DateTime, Utc};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
+use crate::domain::poll_closed;
 use crate::share_id::ShareId;
 
 static POOL: OnceLock<PgPool> = OnceLock::new();
@@ -46,10 +47,10 @@ pub struct PollRow {
 }
 
 /// Error from [`insert_vote`]. Distinguished from a generic database error so
-/// callers can map a reached vote cap to a 400 instead of a 500.
+/// callers can map a closed poll to a 400 instead of a 500.
 #[derive(Debug)]
 pub enum InsertVoteError {
-    CapReached,
+    Closed,
     Db(sqlx::Error),
 }
 
@@ -191,9 +192,9 @@ async fn voted<'c>(
     }
 }
 
-/// Casts a vote. The poll row is locked and its cap re-read inside the
-/// transaction, so two concurrent submissions at the boundary can't both slip
-/// in under the cap. A voter that already voted is a no-op, which makes a
+/// Casts a vote. Whether the poll is closed is checked again under the poll
+/// row's lock, so concurrent submissions can't both slip in under the cap, and
+/// one that waited past the deadline is rejected. A voter that already voted is a no-op, which makes a
 /// retried submission idempotent.
 #[tracing::instrument(skip(voter, tiers))]
 pub async fn insert_vote(
@@ -205,8 +206,8 @@ pub async fn insert_vote(
 
     // FOR NO KEY UPDATE serializes voters on this poll without conflicting
     // with the FOR KEY SHARE lock the votes FK takes.
-    let vote_cap = sqlx::query_scalar!(
-        "SELECT vote_cap FROM polls WHERE id = $1 FOR NO KEY UPDATE",
+    let poll = sqlx::query!(
+        "SELECT deadline, vote_cap FROM polls WHERE id = $1 FOR NO KEY UPDATE",
         poll_id
     )
     .fetch_one(&mut *tx)
@@ -218,16 +219,18 @@ pub async fn insert_vote(
         return Ok(());
     }
 
-    if let Some(cap) = vote_cap {
-        let count = sqlx::query_scalar!(
+    let vote_count = if poll.vote_cap.is_some() {
+        sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "count!" FROM votes WHERE poll_id = $1"#,
             poll_id
         )
         .fetch_one(&mut *tx)
-        .await?;
-        if count >= cap as i64 {
-            return Err(InsertVoteError::CapReached);
-        }
+        .await?
+    } else {
+        0
+    };
+    if poll_closed(poll.deadline, poll.vote_cap, vote_count, Utc::now()) {
+        return Err(InsertVoteError::Closed);
     }
 
     // The conflict target must match the identity's partial unique index.
@@ -264,18 +267,22 @@ pub async fn insert_vote(
         return Ok(());
     };
 
-    for (tier_idx, option_ids) in tiers.iter().enumerate() {
-        for &option_id in option_ids {
-            sqlx::query!(
-                "INSERT INTO vote_rankings (vote_id, option_id, tier) VALUES ($1, $2, $3)",
-                vote_id,
-                option_id,
-                tier_idx as i32,
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
+    // One statement, so the lock isn't held for a round trip per option.
+    let (option_ids, option_tiers): (Vec<i64>, Vec<i32>) = tiers
+        .iter()
+        .enumerate()
+        .flat_map(|(tier, ids)| ids.iter().map(move |&id| (id, tier as i32)))
+        .unzip();
+    sqlx::query!(
+        "INSERT INTO vote_rankings (vote_id, option_id, tier)
+         SELECT $1, option_id, tier
+         FROM UNNEST($2::BIGINT[], $3::INTEGER[]) AS ranked (option_id, tier)",
+        vote_id,
+        &option_ids,
+        &option_tiers
+    )
+    .execute(&mut *tx)
+    .await?;
 
     tx.commit().await?;
     Ok(())
