@@ -21,7 +21,7 @@ pub fn Home() -> Element {
                     h3 { "Rank, don't just pick one" }
                     p {
                         "Voters drag options into as many tiers as they want - ties are fine, and "
-                        "unranked options are simply treated as the voter's least preferred."
+                        "options left unranked are treated as abstentions."
                     }
                 }
                 div { class: "explainer-card",
