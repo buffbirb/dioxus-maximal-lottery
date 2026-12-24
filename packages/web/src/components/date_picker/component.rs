@@ -279,7 +279,7 @@ pub(crate) fn DatePickerInput(props: DatePickerInputProps) -> Element {
                 {extra_children}
             }
             DatePickerPopoverTrigger {}
-            DatePickerPopoverContent { align: ContentAlign::Center,
+            DatePickerPopoverContent { align: ContentAlign::Start,
                 date_picker::DatePickerCalendar { calendar: CalendarRoot,
                     for offset in 0..month_count {
                         CalendarMonthView { key: "{offset}", offset, month_count }
@@ -329,7 +329,7 @@ pub(crate) fn DateRangePickerInput(props: DatePickerInputProps) -> Element {
                 {extra_children}
             }
             DatePickerPopoverTrigger {}
-            DatePickerPopoverContent { align: ContentAlign::Center,
+            DatePickerPopoverContent { align: ContentAlign::Start,
                 date_picker::DateRangePickerCalendar { calendar: RangeCalendarRoot,
                     for offset in 0..month_count {
                         CalendarMonthView { key: "{offset}", offset, month_count }
