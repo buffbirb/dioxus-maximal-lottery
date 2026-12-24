@@ -58,7 +58,7 @@ The navbar SHALL server-render a "Sign in" link to `/login?return_to=<current ro
 - **THEN** the initial HTML shows the display name and a "Sign out" form posting to `/logout`
 
 ### Requirement: Sign out
-`POST /logout` SHALL delete the session row matching the cookie, clear the cookie with `Max-Age=0` and the same `Path`, and respond 303 to `/`. The cookie SHALL be cleared even when no session row exists or the deletion fails. Sign-out SHALL NOT touch `vote_token` cookies; signed-in activity never creates them, so the session cookie is the only account state in the browser.
+`POST /logout` SHALL delete the session row matching the cookie, clear the cookie with `Max-Age=0` and the same `Path`, and respond 303 to `/`. A presented cookie SHALL be cleared even when no session row exists or the deletion fails. A request without the cookie SHALL NOT change any cookie: `SameSite=Lax` withholds it from another site's form, which must not be able to sign the user out. Sign-out SHALL NOT touch `vote_token` cookies; signed-in activity never creates them, so the session cookie is the only account state in the browser.
 
 #### Scenario: Normal sign out
 - **WHEN** a signed-in browser submits the "Sign out" form
@@ -66,7 +66,11 @@ The navbar SHALL server-render a "Sign in" link to `/login?return_to=<current ro
 
 #### Scenario: Sign out without a session
 - **WHEN** `POST /logout` arrives without a `session` cookie
-- **THEN** the response still clears the cookie and redirects to `/`
+- **THEN** the response redirects to `/` and sets no cookie
+
+#### Scenario: Another site posts to sign out
+- **WHEN** a page on another site submits a form to `POST /logout` in a signed-in browser
+- **THEN** the browser lands on `/` still signed in, and its `sessions` row remains
 
 #### Scenario: Sign out leaves no voting trace
 - **WHEN** a user votes on P while signed in, signs out, and reopens P
