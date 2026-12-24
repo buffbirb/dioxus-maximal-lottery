@@ -54,11 +54,17 @@ The system SHALL reduce `return_to` to a safe path before use: missing or empty 
 - **THEN** `/` is used
 
 ### Requirement: Callback verifies state before doing anything else
-`GET /login/{provider}/callback` SHALL read the `oauth_state` cookie, compare the presented `state` to the stored one in constant time, and clear the cookie on every outcome. A missing or malformed cookie (not exactly state, verifier, and return path), missing `code` or `state`, or a mismatch SHALL produce a 400 response and SHALL NOT contact the provider.
+`GET /login/{provider}/callback` SHALL read the `oauth_state` cookie, and compare the presented `state` to the stored one in constant time. Once they match, the cookie SHALL be cleared on every outcome. A missing or malformed cookie (not exactly state, verifier, and return path), missing `code` or `state`, or a mismatch SHALL fail the sign-in and SHALL NOT contact the provider. A missing `state` or a mismatch SHALL leave the cookie alone, since it may belong to a newer attempt in another tab.
+
+A failed sign-in SHALL redirect to `/login?failed=true&return_to=<stored return path>`, or with `return_to=/` when no return path is stored, and the login page SHALL then say that sign-in didn't finish and offer the providers again.
 
 #### Scenario: Tampered or expired state
 - **WHEN** a browser requests `/login/github/callback?code=x&state=y` without a matching `oauth_state` cookie
-- **THEN** the server responds 400 and clears the `oauth_state` cookie
+- **THEN** the server redirects to `/login?failed=true&return_to=/` without contacting GitHub
+
+#### Scenario: Two tabs
+- **WHEN** a user starts sign-in in tab A, then in tab B, and approves in A and then in B
+- **THEN** A returns to the login page with the failure message, and B completes the sign-in
 
 #### Scenario: User declined at the provider
 - **WHEN** the callback arrives with an `error` query parameter such as `access_denied`
@@ -77,7 +83,7 @@ On a valid callback the system SHALL hand the provider the full callback (the `c
 
 #### Scenario: Provider exchange fails
 - **WHEN** GitHub answers the token or profile request with an error
-- **THEN** the server responds 502, clears the `oauth_state` cookie, and logs the provider error without the code
+- **THEN** the server clears the `oauth_state` cookie, redirects to the login page with the failure message, and logs the provider error without the code
 
 ### Requirement: Provider credentials are required at startup
 The server SHALL read `OAUTH_GITHUB_CLIENT_ID` and `OAUTH_GITHUB_CLIENT_SECRET` once at startup and SHALL refuse to start when either is unset or empty, with an error naming the missing variable. Once started, the server SHALL always have GitHub configured.

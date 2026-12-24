@@ -60,6 +60,7 @@ fn UserMenu() -> Element {
             Link {
                 to: Route::Login {
                     return_to: Some(return_path(&route)),
+                    failed: None,
                 },
                 class: "navbar-link",
                 "Sign in"
@@ -71,7 +72,7 @@ fn UserMenu() -> Element {
 /// On the login page itself, keep its pending destination.
 fn return_path(route: &Route) -> String {
     match route {
-        Route::Login { return_to } => return_to.clone().unwrap_or_else(|| "/".to_string()),
+        Route::Login { return_to, .. } => return_to.clone().unwrap_or_else(|| "/".to_string()),
         other => other.to_string(),
     }
 }

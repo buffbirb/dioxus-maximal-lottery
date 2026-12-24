@@ -21,8 +21,9 @@ pub(crate) enum Route {
     #[route("/p/:share_id")]
     Vote { share_id: String },
     // Only the page: the OAuth steps under /login/ are server routes.
-    #[route("/login?:return_to")]
-    Login { return_to: Option<String> },
+    // The optional one goes first: a trailing empty one would leave a stray `&`.
+    #[route("/login?:failed&:return_to")]
+    Login { failed: Option<bool>, return_to: Option<String> },
     // Last on purpose: the catch-all only gets what the routes above declined.
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
